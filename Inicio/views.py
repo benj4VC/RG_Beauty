@@ -5,6 +5,7 @@ from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.db import IntegrityError, transaction
+from django.http import request
 from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -15,7 +16,7 @@ from .models import ConfiguracionPago, Reserva, Servicio
 
 
 def inicio(request):
-    return render(request, "inicio/inicio.html")
+    return render(request, "inicio/Inicio.html")
 
 
 INFO_CATALOGO_SERVICIOS = {
