@@ -1,5 +1,5 @@
+import re
 from datetime import date, time
-
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import Group, User
@@ -359,7 +359,7 @@ def agendar(request):
         if usuario_autenticado
         else None
     )
-
+    telefono_de_cuenta = perfil_cliente is not None
     servicios_db = Servicio.objects.filter(
         activo=True
     ).order_by("orden", "nombre")
@@ -384,7 +384,7 @@ def agendar(request):
         "porcentaje_abono": porcentaje_abono,
         "error": "",
         "usuario_autenticado": usuario_autenticado,
-        "telefono_de_cuenta": perfil_cliente is not None,
+        "telefono_de_cuenta": telefono_de_cuenta,
         "dias_atencion": list(
             HorarioAtencion.objects.filter(
                 activo=True
@@ -466,11 +466,34 @@ def agendar(request):
     elif not cliente:
         contexto["error"] = "Escribe tu nombre."
 
+    elif (
+        not usuario_autenticado
+        and not re.fullmatch(
+            r"[^\W\d_]+(?:[ '\u2019-][^\W\d_]+)*",
+            " ".join(cliente.split()),
+            flags=re.UNICODE,
+            )
+        ):
+        contexto["error"] = (
+        "El nombre solo puede contener letras, espacios, "
+        "guiones o apóstrofes."
+    )
+
     elif not correo:
         contexto["error"] = "Escribe tu correo."
 
     elif not telefono:
         contexto["error"] = "Escribe tu teléfono."
+
+    elif (
+        not telefono_de_cuenta
+        and (
+            len(telefono) != 9
+            or not telefono.isascii()
+            or not telefono.isdigit()
+        )
+    ):
+        contexto["error"] = "El teléfono debe tener exactamente 9 dígitos."
 
     elif not datos.get("acepta_pendiente"):
         contexto["error"] = (

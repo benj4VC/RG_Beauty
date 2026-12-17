@@ -736,6 +736,10 @@
               maxlength="120"
               autocomplete="name"
               value="{{ cliente }}"
+              {% if not usuario_autenticado %}
+              pattern="[\p{L}]+(?:[ '\u2019\-][\p{L}]+)*"
+              title="Usa letras, espacios, guiones o apóstrofes."
+              {% endif %}
               {% if usuario_autenticado %}readonly{% endif %}
               required
             >
@@ -766,7 +770,13 @@
               id="telefono"
               name="telefono"
               type="tel"
-              maxlength="30"
+              {% if not telefono_de_cuenta %}
+              minlength="9"
+              maxlength="9"
+              pattern="[0-9]{9}"
+              inputmode="numeric"
+              title="Ingresa exactamente 9 dígitos."
+              {% endif %}
               autocomplete="tel"
               value="{{ telefono }}"
               {% if telefono_de_cuenta %}readonly{% endif %}

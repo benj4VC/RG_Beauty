@@ -272,7 +272,7 @@ class BloqueoHorarioTests(TestCase):
                 "hora": "10:00",
                 "cliente": "Ana María",
                 "correo": "ana@example.test",
-                "telefono": "56912345678",
+                "telefono": "912345678",
                 "acepta_pendiente": "on",
             },
         )
@@ -285,6 +285,64 @@ class BloqueoHorarioTests(TestCase):
         )
 
         self.assertEqual(Reserva.objects.count(), 0)
+
+    def test_post_rechaza_nombre_manual_con_numeros(self):
+        response = self.client.post(
+            reverse("agendar"),
+            {
+                "servicio": self.servicio.nombre,
+                "fecha": self.fecha.isoformat(),
+                "hora": "10:00",
+                "cliente": "Ana2 María",
+                "correo": "ana@example.test",
+                "telefono": "912345678",
+                "acepta_pendiente": "on",
+            },
+        )
+
+        self.assertContains(
+            response,
+            "El nombre solo puede contener letras, espacios, guiones o apóstrofes.",
+        )
+        self.assertEqual(Reserva.objects.count(), 0)
+
+    def test_post_rechaza_telefono_manual_que_no_tiene_nueve_digitos(self):
+        response = self.client.post(
+            reverse("agendar"),
+            {
+                "servicio": self.servicio.nombre,
+                "fecha": self.fecha.isoformat(),
+                "hora": "10:00",
+                "cliente": "Ana María",
+                "correo": "ana@example.test",
+                "telefono": "9123456780",
+                "acepta_pendiente": "on",
+            },
+        )
+
+        self.assertContains(
+            response,
+            "El teléfono debe tener exactamente 9 dígitos.",
+        )
+        self.assertEqual(Reserva.objects.count(), 0)
+
+    def test_post_acepta_nombre_con_guion_y_apostrofe(self):
+        response = self.client.post(
+            reverse("agendar"),
+            {
+                "servicio": self.servicio.nombre,
+                "fecha": self.fecha.isoformat(),
+                "hora": "10:00",
+                "cliente": "María-José O'Connor",
+                "correo": "maria@example.test",
+                "telefono": "912345678",
+                "acepta_pendiente": "on",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(Reserva.objects.count(), 1)
+        self.assertEqual(Reserva.objects.get().cliente, "María-José O'Connor")
 
     def test_api_devuelve_solo_horarios_disponibles_para_la_fecha(self):
         BloqueoHorario.objects.create(
