@@ -402,3 +402,276 @@ class BloqueoHorarioTests(TestCase):
             [0, 1, 2, 3, 4],
         )
         self.assertContains(response, 'id="asideAbono"')
+
+
+class PermisosAsistenteTests(TestCase):
+    """
+    Prueba que la Asistente tenga acceso de solo lectura a Resumen,
+    Agenda y Notificaciones, sin poder modificar reservas ni entrar
+    a módulos de administración restringidos.
+    """
+
+    def setUp(self):
+        self.grupo_asistente, _ = Group.objects.get_or_create(
+            name="Asistente"
+        )
+
+        permiso_ver_reservas = Permission.objects.get(
+            content_type__app_label="Inicio",
+            codename="view_reserva",
+        )
+
+        self.grupo_asistente.permissions.set(
+            [permiso_ver_reservas]
+        )
+
+        self.asistente = User.objects.create_user(
+            username="asistente-permisos",
+            password="TestPassword!4826",
+            is_staff=False,
+        )
+
+        self.asistente.groups.add(self.grupo_asistente)
+
+        self.servicio = Servicio.objects.create(
+            nombre="Servicio de prueba permisos",
+            precio=10000,
+            duracion_minutos=60,
+        )
+
+        self.fecha = timezone.localdate() + timedelta(days=1)
+
+        self.reserva = Reserva.objects.create(
+            cliente="Cliente de prueba",
+            correo="cliente-permisos@example.test",
+            telefono="912345678",
+            servicio=self.servicio.nombre,
+            valor_servicio=self.servicio.precio,
+            fecha=self.fecha,
+            hora=time(10, 0),
+            monto_abono=3000,
+            estado="pendiente",
+        )
+
+        self.client.force_login(self.asistente)
+
+    def test_asistente_puede_consultar_resumen_agenda_y_notificaciones(self):
+
+        for nombre_url in (
+            "panel_administracion",
+            "gestion_reservas",
+            "gestion_notificaciones",
+        ):
+
+            with self.subTest(vista=nombre_url):
+                response = self.client.get(reverse(nombre_url))
+                self.assertEqual(response.status_code, 200)
+
+    def test_asistente_no_ve_datos_ni_enlaces_de_configuracion_de_abonos_en_resumen(self):
+
+        response = self.client.get(
+            reverse("panel_administracion")
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(
+            response.context["configuracion_pago"]
+        )
+
+        self.assertNotContains(
+            response,
+            "Configuración de abonos",
+        )
+
+        self.assertNotContains(
+            response,
+            "Servicios y horarios",
+        )
+
+        self.assertNotContains(
+            response,
+            "Clientes",
+        )
+
+    def test_asistente_ve_agenda_sin_botones_para_confirmar_o_rechazar(self):
+
+        response = self.client.get(
+            reverse("gestion_reservas"),
+            {
+                "fecha": self.fecha.isoformat(),
+                "seleccion": self.reserva.pk,
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertContains(
+            response,
+            "Cliente de prueba",
+        )
+
+        self.assertNotContains(
+            response,
+            "Confirmar reserva",
+        )
+
+        self.assertNotContains(
+            response,
+            "Rechazar reserva",
+        )
+
+        self.assertContains(
+            response,
+            "No tienes permisos para cambiar el estado de las reservas.",
+        )
+
+    def test_asistente_no_puede_modificar_estado_de_reserva_por_post_directo(self):
+
+        response = self.client.post(
+            reverse(
+                "actualizar_estado_reserva",
+                args=[self.reserva.pk],
+            ),
+            {"estado": "confirmada"},
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+        self.reserva.refresh_from_db()
+
+        self.assertEqual(
+            self.reserva.estado,
+            "pendiente",
+        )
+
+    def test_asistente_no_puede_entrar_a_modulos_restringidos(self):
+
+        rutas_restringidas = (
+            "gestion_clientes",
+            "gestion_abonos",
+            "gestion_servicios",
+            "gestion_horarios",
+        )
+
+        for nombre_url in rutas_restringidas:
+
+            with self.subTest(vista=nombre_url):
+                response = self.client.get(
+                    reverse(nombre_url)
+                )
+
+                self.assertEqual(response.status_code, 403)
+
+
+@override_settings(STORAGES={
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+    },
+})
+class PermisosAdministradoraTests(TestCase):
+    """
+    Comprueba que los cambios de permisos no quiten a la Administradora
+    las funciones que forman parte de su perfil.
+    """
+
+    def setUp(self):
+        self.grupo_administradora, _ = Group.objects.get_or_create(
+            name="Administradora"
+        )
+
+        codigos_permitidos = {
+            "view_reserva",
+            "change_reserva",
+            "view_configuracionpago",
+            "change_configuracionpago",
+            "view_perfilcliente",
+            "view_servicio",
+            "add_servicio",
+            "change_servicio",
+            "view_horarioatencion",
+            "view_bloqueohorario",
+            "add_bloqueohorario",
+            "change_bloqueohorario",
+            "delete_bloqueohorario",
+        }
+
+        permisos = Permission.objects.filter(
+            content_type__app_label="Inicio",
+            codename__in=codigos_permitidos,
+        )
+
+        self.grupo_administradora.permissions.set(permisos)
+
+        self.administradora = User.objects.create_user(
+            username="administradora-permisos",
+            password="TestPassword!4826",
+            is_staff=False,
+        )
+
+        self.administradora.groups.add(
+            self.grupo_administradora
+        )
+
+        self.servicio = Servicio.objects.create(
+            nombre="Servicio administradora",
+            precio=10000,
+            duracion_minutos=60,
+        )
+
+        self.reserva = Reserva.objects.create(
+            cliente="Cliente administradora",
+            correo="cliente-admin@example.test",
+            telefono="912345678",
+            servicio=self.servicio.nombre,
+            valor_servicio=self.servicio.precio,
+            fecha=timezone.localdate() + timedelta(days=2),
+            hora=time(11, 0),
+            monto_abono=3000,
+            estado="pendiente",
+        )
+
+        self.client.force_login(self.administradora)
+
+    def test_administradora_conserva_acceso_a_modulos_principales(self):
+
+        for nombre_url in (
+            "panel_administracion",
+            "gestion_reservas",
+            "gestion_notificaciones",
+            "gestion_clientes",
+            "gestion_abonos",
+            "gestion_servicios",
+            "gestion_horarios",
+        ):
+
+            with self.subTest(vista=nombre_url):
+                response = self.client.get(
+                    reverse(nombre_url)
+                )
+
+                self.assertEqual(
+                    response.status_code,
+                    200,
+                )
+
+    def test_administradora_puede_confirmar_reserva(self):
+
+        response = self.client.post(
+            reverse(
+                "actualizar_estado_reserva",
+                args=[self.reserva.pk],
+            ),
+            {"estado": "confirmada"},
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        self.reserva.refresh_from_db()
+
+        self.assertEqual(
+            self.reserva.estado,
+            "confirmada",
+        )

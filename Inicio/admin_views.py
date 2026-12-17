@@ -44,15 +44,19 @@ from .admin_forms import (
 # ==========================================
 
 @login_required(login_url="iniciar_sesion")
-@permission_required(
-    ("Inicio.view_reserva", "Inicio.view_configuracionpago"),
-    raise_exception=True,
-)
+@permission_required("Inicio.view_reserva", raise_exception=True)
 def panel_administracion(request):
 
     reservas = Reserva.objects.all()
     hoy = timezone.localdate()
-    configuracion_pago = ConfiguracionPago.objects.first()
+
+    # La asistente puede consultar indicadores,
+    # pero no la información financiera.
+    configuracion_pago = (
+        ConfiguracionPago.objects.first()
+        if request.user.has_perm("Inicio.view_configuracionpago")
+        else None
+    )
 
     contexto = {
         "total_reservas": reservas.count(),
@@ -618,8 +622,6 @@ def cambiar_estado_servicio(request, servicio_id):
         )
 
     return redirect("gestion_servicios")
-
-
 # ==========================================
 # GESTIÓN DE HORARIOS DE ATENCIÓN Y BLOQUEOS
 # ==========================================
@@ -775,7 +777,7 @@ def eliminar_bloqueo_horario(request, bloqueo_id):
 
 
 # ==========================================
-# GUARDAR CONFIGURACION SEMANAL
+# GUARDAR CONFIGURACIÓN SEMANAL
 # ==========================================
 
 def _guardar_horarios_semanales(form):
@@ -790,8 +792,7 @@ def _guardar_horarios_semanales(form):
                 dia_semana=numero_dia
             ).order_by("pk")
 
-            # COMPROBAR SI EL DIA ESTA SELECCIONADO
-
+            # Comprobar si el día está seleccionado.
             if form.cleaned_data.get(f"dia_{numero_dia}"):
 
                 # Buscar un horario activo.
@@ -802,13 +803,11 @@ def _guardar_horarios_semanales(form):
 
                 # Crear si no existe.
                 if horario is None:
-
                     horario = HorarioAtencion(
                         dia_semana=numero_dia
                     )
 
-                # GUARDAR CONFIGURACION
-
+                # Guardar configuración.
                 horario.hora_apertura = form.cleaned_data[
                     f"apertura_{numero_dia}"
                 ]
@@ -824,7 +823,6 @@ def _guardar_horarios_semanales(form):
                 )
 
                 horario.activo = True
-
                 horario.save()
 
                 # Desactivar horarios antiguos del mismo día.
@@ -838,9 +836,7 @@ def _guardar_horarios_semanales(form):
 
             else:
 
-                # DIA NO SELECCIONADO:
-                # DESACTIVAR TODOS SUS HORARIOS.
-
+                # Día no seleccionado: desactivar sus horarios.
                 horarios_dia.update(
                     activo=False
                 )
@@ -849,13 +845,13 @@ def _guardar_horarios_semanales(form):
 
 
 # ==========================================
-# CREAR HORARIOS DE ATENCION
+# CREAR HORARIOS DE ATENCIÓN
 # ==========================================
 
 @login_required(login_url="iniciar_sesion")
 @permission_required(
     "Inicio.add_horarioatencion",
-    raise_exception=True
+    raise_exception=True,
 )
 def crear_horario(request):
 
@@ -900,20 +896,20 @@ def crear_horario(request):
 
 
 # ==========================================
-# EDITAR HORARIOS DE ATENCION
+# EDITAR HORARIOS DE ATENCIÓN
 # ==========================================
 
 @login_required(login_url="iniciar_sesion")
 @permission_required(
     "Inicio.change_horarioatencion",
-    raise_exception=True
+    raise_exception=True,
 )
 def editar_horario(request, horario_id):
 
     # Mantener compatibilidad con la URL actual.
     get_object_or_404(
         HorarioAtencion,
-        pk=horario_id
+        pk=horario_id,
     )
 
     form = HorarioAtencionForm(
@@ -957,47 +953,6 @@ def editar_horario(request, horario_id):
 
 
 # ==========================================
-# EDITAR HORARIO DE ATENCIÓN
-# ==========================================
-
-@login_required(login_url="iniciar_sesion")
-@permission_required("Inicio.change_horarioatencion", raise_exception=True)
-def editar_horario(request, horario_id):
-
-    horario = get_object_or_404(
-        HorarioAtencion,
-        id=horario_id,
-    )
-
-    form = HorarioAtencionForm(
-        request.POST or None,
-        instance=horario,
-    )
-
-    if request.method == "POST" and form.is_valid():
-
-        horario = form.save()
-
-        messages.success(
-            request,
-            "El horario se actualizó correctamente.",
-        )
-
-        return redirect("gestion_horarios")
-
-    return render(
-        request,
-        "administracion/horario_form.html",
-        {
-            "form": form,
-            "horario": horario,
-            "titulo": "Editar horario",
-            "texto_boton": "Guardar cambios",
-        },
-    )
-
-
-# ==========================================
 # ACTIVAR Y DESACTIVAR HORARIOS
 # ==========================================
 
@@ -1026,8 +981,6 @@ def cambiar_estado_horario(request, horario_id):
         )
 
     return redirect("gestion_horarios")
-
-
 # ==========================================
 # GESTIÓN DE USUARIOS Y ROLES
 # ==========================================

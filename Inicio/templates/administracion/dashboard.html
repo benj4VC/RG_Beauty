@@ -1,4 +1,3 @@
-
 {% load static %}
 {% widthratio reservas_confirmadas total_reservas 100 as tasa_confirmacion %}
 
@@ -47,17 +46,21 @@
                 Agenda
             </a>
 
-            <a href="{% url 'gestion_clientes' %}"
-               class="sidebar-link">
-                <span class="sidebar-icon">♧</span>
-                Clientes
-            </a>
+            {% if perms.Inicio.view_perfilcliente %}
+                <a href="{% url 'gestion_clientes' %}"
+                   class="sidebar-link">
+                    <span class="sidebar-icon">♧</span>
+                    Clientes
+                </a>
+            {% endif %}
 
-            <a href="{% url 'gestion_abonos' %}"
-               class="sidebar-link">
-                <span class="sidebar-icon">▤</span>
-                Abonos
-            </a>
+            {% if perms.Inicio.view_configuracionpago %}
+                <a href="{% url 'gestion_abonos' %}"
+                   class="sidebar-link">
+                    <span class="sidebar-icon">▤</span>
+                    Abonos
+                </a>
+            {% endif %}
 
             <a href="{% url 'gestion_notificaciones' %}"
                class="sidebar-link">
@@ -65,11 +68,13 @@
                 Notificaciones
             </a>
 
-            <a href="{% url 'gestion_servicios' %}"
-               class="sidebar-link">
-                <span class="sidebar-icon">⚙</span>
-                Servicios y horarios
-            </a>
+            {% if perms.Inicio.view_servicio %}
+                <a href="{% url 'gestion_servicios' %}"
+                   class="sidebar-link">
+                    <span class="sidebar-icon">⚙</span>
+                    Servicios y horarios
+                </a>
+            {% endif %}
 
             {% if perms.auth.view_user %}
                 <a href="{% url 'gestion_usuarios' %}"
@@ -89,7 +94,15 @@
 
                 <div>
                     <strong>{{ user.first_name|default:user.username }}</strong>
-                    <small>Administradora</small>
+                    <small>
+                        {% if perms.auth.view_user %}
+                            Dueña-administradora
+                        {% elif perms.Inicio.change_reserva %}
+                            Administradora
+                        {% else %}
+                            Asistente
+                        {% endif %}
+                    </small>
                 </div>
             </div>
 
@@ -190,19 +203,21 @@
                 </article>
 
 
-                <article class="admin-stat-card">
+                {% if perms.Inicio.view_configuracionpago %}
+                    <article class="admin-stat-card">
 
-                    <div class="stat-icon pink">▤</div>
+                        <div class="stat-icon pink">▤</div>
 
-                    <div class="stat-info">
-                        <small>Abonos pendientes</small>
+                        <div class="stat-info">
+                            <small>Abonos pendientes</small>
 
-                        <strong>{{ reservas_pendientes }}</strong>
+                            <strong>{{ reservas_pendientes }}</strong>
 
-                        <span>Pendientes de abono</span>
-                    </div>
+                            <span>Pendientes de abono</span>
+                        </div>
 
-                </article>
+                    </article>
+                {% endif %}
 
 
                 <article class="admin-stat-card">
@@ -411,7 +426,7 @@
 
                         <div class="admin-card-body">
 
-                            {% if reservas_pendientes > 0 %}
+                            {% if reservas_pendientes > 0 and perms.Inicio.view_configuracionpago %}
 
                                 <div class="priority-row">
 
@@ -430,7 +445,7 @@
                                         </small>
                                     </div>
 
-                                    <a href="{% url 'gestion_reservas' %}">
+                                    <a href="{% url 'gestion_abonos' %}">
                                         →
                                     </a>
 
@@ -439,7 +454,8 @@
                             {% endif %}
 
 
-                            {% if not configuracion_pago %}
+                            {% if perms.Inicio.view_configuracionpago %}
+                                {% if not configuracion_pago %}
 
                                 <div class="priority-row">
 
@@ -483,10 +499,11 @@
 
                                 </div>
 
+                                {% endif %}
                             {% endif %}
 
 
-                            {% if reservas_pendientes == 0 and configuracion_pago %}
+                            {% if reservas_pendientes == 0 and configuracion_pago and perms.Inicio.view_configuracionpago %}
 
                                 <p>
                                     No hay acciones prioritarias pendientes.
@@ -499,6 +516,7 @@
                     </article>
 
 
+                    {% if perms.Inicio.view_configuracionpago %}
                     <!-- CONFIGURACION DE PAGOS -->
                     <article class="admin-card">
 
@@ -549,6 +567,7 @@
                         </div>
 
                     </article>
+                    {% endif %}
 
                 </div>
 
