@@ -5,6 +5,8 @@ from django.contrib.auth.decorators import (
     login_required,
     permission_required,
 )
+from django.contrib.auth.models import Group, User
+from django.db import transaction
 from django.db.models import (
     Q,
     Count,
@@ -19,9 +21,6 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_POST
-
-from django.contrib.auth.models import Group, User
-from django.db import transaction
 
 from .models import (
     Reserva,
@@ -622,6 +621,8 @@ def cambiar_estado_servicio(request, servicio_id):
         )
 
     return redirect("gestion_servicios")
+
+
 # ==========================================
 # GESTIÓN DE HORARIOS DE ATENCIÓN Y BLOQUEOS
 # ==========================================
@@ -981,12 +982,25 @@ def cambiar_estado_horario(request, horario_id):
         )
 
     return redirect("gestion_horarios")
+
+
 # ==========================================
 # GESTIÓN DE USUARIOS Y ROLES
 # ==========================================
 
+# Todos los roles existentes en el sistema.
+# Se conserva Dueña-administradora para identificar
+# y mostrar correctamente la cuenta propietaria.
 ROLES_RG_BEAUTY = (
     "Dueña-administradora",
+    "Administradora",
+    "Asistente",
+    "Cliente",
+)
+
+# Roles que se pueden asignar desde Gestión de usuarios.
+# Dueña-administradora queda excluida.
+ROLES_ASIGNABLES_RG_BEAUTY = (
     "Administradora",
     "Asistente",
     "Cliente",
@@ -995,8 +1009,8 @@ ROLES_RG_BEAUTY = (
 
 def _es_duena_administradora(usuario, permiso):
     """
-    Verifica que el usuario pertenezca al grupo Dueña-administradora
-    y tenga el permiso de Django correspondiente.
+    Verifica que el usuario pertenezca al grupo
+    Dueña-administradora y tenga el permiso de Django.
     """
     return (
         usuario.is_authenticated
@@ -1060,6 +1074,10 @@ def gestion_usuarios(request):
         else:
             etiqueta_rol = "Sin rol asignado"
 
+        es_cuenta_propietaria = (
+            "Dueña-administradora" in roles_usuario
+        )
+
         usuarios.append({
             "usuario": cuenta,
             "rol_actual": rol_actual,
@@ -1067,12 +1085,13 @@ def gestion_usuarios(request):
             "puede_modificar": (
                 cuenta.pk != request.user.pk
                 and not cuenta.is_superuser
+                and not es_cuenta_propietaria
             ),
         })
 
     contexto = {
         "usuarios": usuarios,
-        "roles": ROLES_RG_BEAUTY,
+        "roles": ROLES_ASIGNABLES_RG_BEAUTY,
         "busqueda": busqueda,
     }
 
@@ -1097,7 +1116,9 @@ def actualizar_rol_usuario(request, usuario_id):
 
     rol_nuevo = request.POST.get("rol", "").strip()
 
-    if rol_nuevo not in ROLES_RG_BEAUTY:
+    # Validar contra los roles asignables.
+    # No se permite asignar Dueña-administradora.
+    if rol_nuevo not in ROLES_ASIGNABLES_RG_BEAUTY:
         messages.error(
             request,
             "El rol seleccionado no es válido.",
@@ -1134,23 +1155,13 @@ def actualizar_rol_usuario(request, usuario_id):
             )
         )
 
-        if (
-            "Dueña-administradora" in roles_actuales
-            and rol_nuevo != "Dueña-administradora"
-            and cuenta.is_active
-        ):
-
-            propietarios_activos = User.objects.filter(
-                is_active=True,
-                groups__name="Dueña-administradora",
-            ).distinct().count()
-
-            if propietarios_activos <= 1:
-                messages.error(
-                    request,
-                    "No puedes quitar el rol al último propietario activo.",
-                )
-                return redirect("gestion_usuarios")
+        # Las cuentas propietarias no pueden cambiar de rol.
+        if "Dueña-administradora" in roles_actuales:
+            messages.error(
+                request,
+                "No puedes modificar el rol de una cuenta propietaria desde este módulo.",
+            )
+            return redirect("gestion_usuarios")
 
         grupo_nuevo, _ = Group.objects.get_or_create(
             name=rol_nuevo
@@ -1218,6 +1229,16 @@ def cambiar_estado_usuario(request, usuario_id):
             )
             return redirect("gestion_usuarios")
 
+        # Proteger cualquier cuenta que tenga el rol propietario.
+        if cuenta.groups.filter(
+            name="Dueña-administradora"
+        ).exists():
+            messages.error(
+                request,
+                "No puedes modificar el estado de una cuenta propietaria desde este módulo.",
+            )
+            return redirect("gestion_usuarios")
+
         if nuevo_estado == "desactivar":
 
             if not cuenta.is_active:
@@ -1226,24 +1247,6 @@ def cambiar_estado_usuario(request, usuario_id):
                     "La cuenta ya se encuentra desactivada.",
                 )
                 return redirect("gestion_usuarios")
-
-            es_propietaria = cuenta.groups.filter(
-                name="Dueña-administradora"
-            ).exists()
-
-            if es_propietaria:
-
-                propietarios_activos = User.objects.filter(
-                    is_active=True,
-                    groups__name="Dueña-administradora",
-                ).distinct().count()
-
-                if propietarios_activos <= 1:
-                    messages.error(
-                        request,
-                        "No puedes desactivar a la última propietaria activa.",
-                    )
-                    return redirect("gestion_usuarios")
 
             cuenta.is_active = False
             cuenta.save(update_fields=["is_active"])

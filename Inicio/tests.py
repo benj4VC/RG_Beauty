@@ -1,3 +1,4 @@
+
 from datetime import time, timedelta
 
 from django.contrib.auth.models import Group, Permission, User
@@ -10,6 +11,10 @@ from .availability import calcular_horarios_disponibles
 from .forms import RegistroClienteForm
 from .models import BloqueoHorario, HorarioAtencion, Reserva, Servicio
 
+
+# ==========================================
+# VALIDACIÓN DEL FORMULARIO DE REGISTRO
+# ==========================================
 
 class RegistroClienteFormValidationTests(TestCase):
 
@@ -39,6 +44,10 @@ class RegistroClienteFormValidationTests(TestCase):
 
         self.assertTrue(form.is_valid(), form.errors)
 
+
+# ==========================================
+# PRUEBAS DE BLOQUEOS Y DISPONIBILIDAD
+# ==========================================
 
 @override_settings(STORAGES={
     "default": {
@@ -342,7 +351,10 @@ class BloqueoHorarioTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(Reserva.objects.count(), 1)
-        self.assertEqual(Reserva.objects.get().cliente, "María-José O'Connor")
+        self.assertEqual(
+            Reserva.objects.get().cliente,
+            "María-José O'Connor",
+        )
 
     def test_api_devuelve_solo_horarios_disponibles_para_la_fecha(self):
         BloqueoHorario.objects.create(
@@ -403,6 +415,10 @@ class BloqueoHorarioTests(TestCase):
         )
         self.assertContains(response, 'id="asideAbono"')
 
+
+# ==========================================
+# PRUEBAS DE PERMISOS DE ASISTENTE
+# ==========================================
 
 class PermisosAsistenteTests(TestCase):
     """
@@ -563,6 +579,10 @@ class PermisosAsistenteTests(TestCase):
                 self.assertEqual(response.status_code, 403)
 
 
+# ==========================================
+# PRUEBAS DE PERMISOS DE ADMINISTRADORA
+# ==========================================
+
 @override_settings(STORAGES={
     "default": {
         "BACKEND": "django.core.files.storage.FileSystemStorage",
@@ -674,4 +694,161 @@ class PermisosAdministradoraTests(TestCase):
         self.assertEqual(
             self.reserva.estado,
             "confirmada",
+        )
+
+
+# ==========================================
+# PRUEBAS DE PROTECCIÓN DEL ROL PROPIETARIO
+# ==========================================
+
+@override_settings(STORAGES={
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+    },
+})
+class ProteccionRolDuenaTests(TestCase):
+    """
+    Comprueba que el rol Dueña-administradora no se pueda
+    asignar, modificar ni desactivar desde Gestión de usuarios.
+    """
+
+    def setUp(self):
+
+        self.grupo_duena, _ = Group.objects.get_or_create(
+            name="Dueña-administradora"
+        )
+
+        permisos_duena = Permission.objects.filter(
+            content_type__app_label="auth",
+            codename__in=[
+                "view_user",
+                "change_user",
+            ],
+        )
+
+        self.grupo_duena.permissions.set(permisos_duena)
+
+        # Cuenta propietaria que realiza las operaciones.
+        self.duena = User.objects.create_user(
+            username="duena-proteccion",
+            password="TestPassword!4826",
+        )
+        self.duena.groups.add(self.grupo_duena)
+
+        # Otra cuenta propietaria que debe quedar protegida.
+        self.otra_duena = User.objects.create_user(
+            username="otra-duena-proteccion",
+            password="TestPassword!4826",
+        )
+        self.otra_duena.groups.add(self.grupo_duena)
+
+        # Cuenta normal que intentaremos modificar.
+        self.usuario_prueba = User.objects.create_user(
+            username="usuario-proteccion",
+            password="TestPassword!4826",
+        )
+
+        self.client.force_login(self.duena)
+
+    def test_rol_duena_no_aparece_en_roles_asignables(self):
+
+        response = self.client.get(
+            reverse("gestion_usuarios")
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
+            tuple(response.context["roles"]),
+            (
+                "Administradora",
+                "Asistente",
+                "Cliente",
+            ),
+        )
+
+        propietaria = next(
+            item
+            for item in response.context["usuarios"]
+            if item["usuario"].pk == self.otra_duena.pk
+        )
+
+        self.assertEqual(
+            propietaria["rol_actual"],
+            "Dueña-administradora",
+        )
+
+        self.assertFalse(
+            propietaria["puede_modificar"]
+        )
+
+    def test_post_directo_no_puede_asignar_rol_duena(self):
+
+        response = self.client.post(
+            reverse(
+                "actualizar_rol_usuario",
+                args=[self.usuario_prueba.pk],
+            ),
+            {
+                "rol": "Dueña-administradora",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        self.usuario_prueba.refresh_from_db()
+
+        self.assertFalse(
+            self.usuario_prueba.groups.filter(
+                name="Dueña-administradora"
+            ).exists()
+        )
+
+    def test_no_se_puede_modificar_el_rol_de_otra_duena(self):
+
+        response = self.client.post(
+            reverse(
+                "actualizar_rol_usuario",
+                args=[self.otra_duena.pk],
+            ),
+            {
+                "rol": "Cliente",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        self.otra_duena.refresh_from_db()
+
+        self.assertTrue(
+            self.otra_duena.groups.filter(
+                name="Dueña-administradora"
+            ).exists()
+        )
+
+    def test_no_se_puede_desactivar_otra_cuenta_duena(self):
+
+        response = self.client.post(
+            reverse(
+                "cambiar_estado_usuario",
+                args=[self.otra_duena.pk],
+            ),
+            {
+                "estado": "desactivar",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        self.otra_duena.refresh_from_db()
+
+        self.assertTrue(self.otra_duena.is_active)
+
+        self.assertTrue(
+            self.otra_duena.groups.filter(
+                name="Dueña-administradora"
+            ).exists()
         )
